@@ -7,6 +7,7 @@ const int kNumPresets = 1;
 enum EParams
 {
   kGain = 0,
+  kMaster,
   kNumParams
 };
 
