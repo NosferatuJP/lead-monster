@@ -124,67 +124,54 @@ void LeadMonster::OnReset()
 
 
 void LeadMonster::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
-
 {
-
-  const double gain = GetParam(kGain)->Value();
-
-  const double drive = 1. + (gain * gain) / 100.; // Quadratic gain curve
-
-  const float pitch = (float)GetParam(kPitch)->Value();
-
   const float mix = (float)GetParam(kMix)->Value() / 100.f;
-
-  const double master = GetParam(kMaster)->Value() / 100.;
-
-  const bool distBypass = GetParam(kDistBypass)->Bool(); // バイパス状態を取得
-
+  const float pitch = (float)GetParam(kPitch)->Value();
+  const float ratio = powf(2.0f, pitch / 12.0f);
+  const double master = GetParam(kMaster)->Value() / 100.0;
+  const bool distBypass = GetParam(kDistBypass)->Bool();
   const int nChans = NOutChansConnected();
 
-  
+  for (int s = 0; s < nFrames; s++)
+  {
+    for (int c = 0; c < nChans; c++)
+    {
+      float drySignal = (float)inputs[c][s];
 
-  for (int s = 0; s < nFrames; s++) {
-
-    for (int c = 0; c < nChans; c++) {
-
-      sample drySignal = inputs[c][s];
-
-      
-
-      // 1. Pitch Shifting
-
-      sample wetSignal = mPitchShifter.ProcessSample(drySignal, pitch, c);
-
-
-
-      // 2. Dry/Wet Mix
-
-      sample mixedSignal = (1.f - mix) * drySignal + mix * wetSignal;
-
-
-
-      // 3. Distortion (バイパス処理を追加)
-
-      sample finalSignal = mixedSignal;
-
-      if (!distBypass) { // バイパスが有効でない場合のみディストーションを適用
-
-        sample amplified = mixedSignal * drive;
-
-        finalSignal = std::tanh(amplified);
-
+      // 【負荷対策】Mixが0でピッチ変更もないなら、処理を完全に飛ばす
+      if (mix <= 0.001f && pitch == 0.0f)
+      {
+        outputs[c][s] = inputs[c][s] * (sample)master;
+        continue;
       }
 
+      // 1. ピッチシフト
+      float wetSignal = mPitchShifter.ProcessSample(drySignal, ratio, c);
 
+      // 2. ミックス
+      float mixedSignal = (1.f - mix) * drySignal + mix * wetSignal;
 
-      // 4. Master
+      // 3. ディストーション
+      float finalSignal = mixedSignal;
+      if (!distBypass)
+      {
+        // tanhは非常に重いので、ここも必要最小限に
+        finalSignal = std::tanh(mixedSignal * (float)(1. + (GetParam(kGain)->Value() * 0.5)));
+      }
 
-      outputs[c][s] = finalSignal * master;
-
+      outputs[c][s] = (sample)finalSignal * (sample)master;
     }
-
   }
+}
 
+// LeadMonster.cpp に追加
+
+void LeadMonster::OnActivate(bool active)
+{
+  if (active)
+  {
+    mPitchShifter.Reset(GetSampleRate()); // 有効化された時にバッファをクリア
+  }
 }
 
 #endif

@@ -4,17 +4,18 @@
 class PitchShifter
 {
 public:
-  // 呼び出し側の LeadMonster.cpp に合わせ、引数を2つに修正
   PitchShifter(int fftSize = 1024, int hopSize = 256);
   ~PitchShifter();
 
   void Reset(double sampleRate);
-  float ProcessSample(float input, float pitchSemitones, int ch);
+  // pitchSemitones ではなく比率（ratio）を直接受け取るように変更
+  float ProcessSample(float input, float ratio, int ch);
 
 private:
   float GetInterpolatedSample(float pos, int ch);
 
   int mBufferSize;
+  int mBufferMask; // 高速化のためのマスク
   double mSampleRate;
 
   struct ChannelData

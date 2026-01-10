@@ -26,6 +26,7 @@ public:
 #if IPLUG_DSP // http://bit.ly/2S64BDd
   void OnReset() override;
   void ProcessBlock(sample** inputs, sample** outputs, int nFrames) override;
+  void OnActivate(bool active) override;
   PitchShifter mPitchShifter;
 #endif
 };

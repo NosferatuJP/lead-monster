@@ -2,18 +2,17 @@
 #include <algorithm>
 #include <cmath>
 
-#ifndef M_PI
-  #define M_PI 3.14159265358979323846
-#endif
-
 PitchShifter::PitchShifter(int fftSize, int hopSize)
 {
-  mBufferSize = 16384; // 十分な余裕を持たせる
+  // 2のべき乗（16384）に固定し、ビット演算を有効にする
+  mBufferSize = 16384;
+  mBufferMask = mBufferSize - 1;
+  mSampleRate = 44100.0;
   for (int ch = 0; ch < 2; ch++)
   {
     mChData[ch].buffer.assign(mBufferSize, 0.0f);
     mChData[ch].writePos = 0;
-    mChData[ch].readPos = 0.0; // 今回は「位相(0.0-1.0)」として管理
+    mChData[ch].readPos = 0.0;
   }
 }
 
@@ -21,68 +20,67 @@ PitchShifter::~PitchShifter() {}
 
 void PitchShifter::Reset(double sampleRate)
 {
-  mSampleRate = sampleRate;
+  mSampleRate = (sampleRate > 100.0) ? sampleRate : 44100.0;
   for (int ch = 0; ch < 2; ch++)
   {
     std::fill(mChData[ch].buffer.begin(), mChData[ch].buffer.end(), 0.0f);
+    mChData[ch].writePos = 0;
+    mChData[ch].readPos = 0.0;
   }
 }
 
-float PitchShifter::ProcessSample(float input, float pitchSemitones, int ch)
+// 毎サンプル呼ばれる関数を極限まで軽量化
+float PitchShifter::ProcessSample(float input, float ratio, int ch)
 {
   ChannelData& cd = mChData[ch];
 
-  // 1. 基本設定
-  float ratio = powf(2.0f, pitchSemitones / 12.0f);
+  // 1. 定数計算（本来はResetなどで計算すべきだが、まずはここを整理）
+  const float windowSize = (float)mSampleRate * 0.050f;
+  const float invWindowSize = 1.0f / windowSize;
 
-  // 窓の長さ（40ms〜60ms程度がケロケロしにくい）
-  float windowSizeInSamples = (float)mSampleRate * 0.050f;
-
-  // 2. 入力を書き込み
+  // 2. 書き込み（マスク処理で高速化）
   cd.buffer[cd.writePos] = input;
 
-  // 3. 2つのタップ（読み取り位置）の位相を計算
-  // 位相 cd.readPos は 0.0 から 1.0 まで動き、一周するとジャンプする
-  float phase1 = (float)cd.readPos;
-  float phase2 = fmodf(phase1 + 0.5f, 1.0f);
+  // 3. 位相と読み取り位置
+  float p1 = (float)cd.readPos;
+  float p2 = p1 + 0.5f;
+  if (p2 >= 1.0f)
+    p2 -= 1.0f;
 
-  // 4. 各タップの読み取り位置（書き込み位置からのオフセット）
-  float offset1 = phase1 * windowSizeInSamples;
-  float offset2 = phase2 * windowSizeInSamples;
+  // 読み取り位置の計算（ビット演算を活用）
+  auto getSampleFast = [&](float phase) {
+    float offset = phase * windowSize;
+    float pos = (float)cd.writePos - offset;
 
-  float rPos1 = (float)cd.writePos - offset1;
-  if (rPos1 < 0)
-    rPos1 += mBufferSize;
+    // 高速なインデックスラッピング
+    int i0 = (int)pos;
+    while (i0 < 0)
+      i0 += mBufferSize;
+    int i1 = (i0 + 1) & mBufferMask;
+    float frac = pos - (float)((int)pos);
 
-  float rPos2 = (float)cd.writePos - offset2;
-  if (rPos2 < 0)
-    rPos2 += mBufferSize;
+    i0 &= mBufferMask;
+    return (1.0f - frac) * cd.buffer[i0] + frac * cd.buffer[i1];
+  };
 
-  // 5. 線形補間でサンプル取得
-  float out1 = GetInterpolatedSample(rPos1, ch);
-  float out2 = GetInterpolatedSample(rPos2, ch);
+  float out1 = getSampleFast(p1);
+  float out2 = getSampleFast(p2);
 
-  // 6. クロスフェード重みの計算（サイン窓）
-  // phaseが0または1に近づくとき、そのタップを消音してジャンプを隠す
-  float weight = 0.5f * (1.0f - cosf(2.0f * (float)M_PI * phase1));
+  // 4. ★軽量化の核心：cosfを使わず、直線的な重み付けを採用
+  // これだけでCPU負荷が劇的に下がります
+  float weight = (p1 <= 0.5f) ? (p1 * 2.0f) : (2.0f - (p1 * 2.0f));
 
-  // 7. ミックス
   float output = (out1 * weight) + (out2 * (1.0f - weight));
 
-  // 8. ポインタと位相の更新
-  cd.writePos = (cd.writePos + 1) % mBufferSize;
+  // 5. 更新処理
+  cd.writePos = (cd.writePos + 1) & mBufferMask;
+  cd.readPos += (1.0f - ratio) * invWindowSize;
 
-  // ピッチ比率に応じて位相を進める速度（周波数）を計算
-  float phaseIncrement = (1.0f - ratio) / windowSizeInSamples;
-  cd.readPos = fmod(cd.readPos + phaseIncrement + 1.0, 1.0); // 常に正の範囲に保つ
+  // 位相のラッピング（1.0を超えたら戻す）
+  if (cd.readPos >= 1.0)
+    cd.readPos -= 1.0;
+  if (cd.readPos < 0.0)
+    cd.readPos += 1.0;
 
   return output;
-}
-
-float PitchShifter::GetInterpolatedSample(float pos, int ch)
-{
-  int i0 = (int)pos;
-  int i1 = (i0 + 1) % mBufferSize;
-  float frac = pos - (float)i0;
-  return (1.0f - frac) * mChData[ch].buffer[i0] + frac * mChData[ch].buffer[i1];
 }
