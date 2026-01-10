@@ -135,6 +135,8 @@
     <ClCompile Include="..\..\..\IGraphics\IGraphicsEditorDelegate.cpp">
       <Filter>IGraphics</Filter>
     </ClCompile>
+    <ClCompile Include="..\PitchShifter.cpp" />
+    <ClCompile Include="..\..\..\WDL\fft.c" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="../config.h" />
@@ -358,6 +360,7 @@
     <ClInclude Include="..\..\..\IPlug\ISender.h">
       <Filter>IPlug</Filter>
     </ClInclude>
+    <ClInclude Include="..\PitchShifter.h" />
   </ItemGroup>
   <ItemGroup>
     <Filter Include="resources">
