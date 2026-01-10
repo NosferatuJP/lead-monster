@@ -7,16 +7,20 @@ public:
   PitchShifter(int fftSize = 1024, int hopSize = 256);
   ~PitchShifter();
 
-  void Reset(double sampleRate);
-  // pitchSemitones ではなく比率（ratio）を直接受け取るように変更
+  void Setup(double sampleRate, int blockSize);
+  void Reset();
+  float GetLatencyInSamples() const;
+
   float ProcessSample(float input, float ratio, int ch);
 
 private:
-  float GetInterpolatedSample(float pos, int ch);
-
   int mBufferSize;
-  int mBufferMask; // 高速化のためのマスク
+  int mBufferMask;
   double mSampleRate;
+  int mBlockSize;
+
+  float mWindowSize;
+  float mInvWindowSize;
 
   struct ChannelData
   {

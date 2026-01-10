@@ -2,7 +2,7 @@
 
 #include "IPlug_include_in_plug_hdr.h"
 #include "PitchShifter.h"
-#include <atomic>
+#include <memory>
 
 const int kNumPresets = 1;
 
@@ -12,7 +12,7 @@ enum EParams
   kPitch,
   kMix,
   kMaster,
-  kDistBypass, // ディストーションバイパスを追加
+  kDistBypass,
   kNumParams
 };
 
@@ -23,14 +23,23 @@ class LeadMonster final : public Plugin
 {
 public:
   LeadMonster(const InstanceInfo& info);
+  ~LeadMonster();
 
-#if IPLUG_DSP // http://bit.ly/2S64BDd
+#if IPLUG_DSP
   void OnReset() override;
-  void ProcessBlock(sample** inputs, sample** outputs, int nFrames) override;
   void OnActivate(bool active) override;
-  PitchShifter mPitchShifter;
+  void ProcessBlock(sample** inputs, sample** outputs, int nFrames) override;
+  
+  std::unique_ptr<PitchShifter> mPitchShifter;
 
 private:
-  std::atomic<bool> mResetting{false};
+  int mLatency = 0;
+  
+  // Dry Signal Delay Buffer
+  std::vector<float> mDryBuffer[2];
+  int mDryBufferWritePos = 0;
+  int mDryBufferSize = 0;
+  int mDryBufferMask = 0;
 #endif
 };
+
