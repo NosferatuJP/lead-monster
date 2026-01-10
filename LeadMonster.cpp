@@ -112,19 +112,20 @@ LeadMonster::LeadMonster(const InstanceInfo& info)
 #if IPLUG_DSP
 
 void LeadMonster::OnReset()
-
 {
-
+  mResetting = true;
   mPitchShifter.Reset(GetSampleRate());
-
-  SetLatency(1024);
-
+  SetLatency(0);
+  mResetting = false;
 }
-
-
 
 void LeadMonster::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
 {
+  // リセット中はオーディオ処理をスキップ
+  if (mResetting) {
+    return;
+  }
+
   const float mix = (float)GetParam(kMix)->Value() / 100.f;
   const float pitch = (float)GetParam(kPitch)->Value();
   const float ratio = powf(2.0f, pitch / 12.0f);
@@ -136,7 +137,7 @@ void LeadMonster::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
   {
     for (int c = 0; c < nChans; c++)
     {
-      float drySignal = (float)inputs[c][s];
+      float drySignal = (float)inputs[c][s] + 1e-18f;
 
       // 【負荷対策】Mixが0でピッチ変更もないなら、処理を完全に飛ばす
       if (mix <= 0.001f && pitch == 0.0f)
@@ -168,10 +169,12 @@ void LeadMonster::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
 
 void LeadMonster::OnActivate(bool active)
 {
+  mResetting = true;
   if (active)
   {
     mPitchShifter.Reset(GetSampleRate()); // 有効化された時にバッファをクリア
   }
+  mResetting = false;
 }
 
 #endif

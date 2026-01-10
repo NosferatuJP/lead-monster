@@ -2,6 +2,7 @@
 
 #include "IPlug_include_in_plug_hdr.h"
 #include "PitchShifter.h"
+#include <atomic>
 
 const int kNumPresets = 1;
 
@@ -28,5 +29,8 @@ public:
   void ProcessBlock(sample** inputs, sample** outputs, int nFrames) override;
   void OnActivate(bool active) override;
   PitchShifter mPitchShifter;
+
+private:
+  std::atomic<bool> mResetting{false};
 #endif
 };
